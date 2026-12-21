@@ -2,6 +2,11 @@
 
 Single-deployable Spring Boot backend for food delivery dispatch. Built step-by-step according to `AGENTS.md`.
 
+## Live Deployment (Step 1)
+- **Base URL:** https://tomato-api-production-25732b69.up.railway.app
+- **OpenAPI / Swagger UI:** https://tomato-api-production-25732b69.up.railway.app/docs
+- **Hosting:** Railway trial plan (`tomato-api` Java 21 Dockerfile + MySQL 8.4 + Redis 8.2) with `EVAL_ENABLED=true` and low-memory JVM flags (`-Xms64m -Xmx256m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC`).
+
 ## Tech Stack (Step 1)
 - Java 21 bytecode target (Spring Boot 4.0.10, runs on JDK 21 and JDK 25)
 - Maven Wrapper (`./mvnw`)
