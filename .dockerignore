@@ -1,0 +1,10 @@
+.env
+.env.*
+.git
+.gitignore
+target
+README.md
+AGENTS.md
+*.png
+*.log
+.DS_Store
