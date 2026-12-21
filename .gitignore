@@ -1,0 +1,17 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Maven & build output
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+
+# IDEs & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+*.log

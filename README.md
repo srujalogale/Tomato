@@ -1,0 +1,53 @@
+# Tomato Dispatch Backend (Step 1)
+
+Single-deployable Spring Boot backend for food delivery dispatch. Built step-by-step according to `AGENTS.md`.
+
+## Tech Stack (Step 1)
+- Java 21 bytecode target (Spring Boot 4.0.10, runs on JDK 21 and JDK 25)
+- Maven Wrapper (`./mvnw`)
+- MySQL 8.4 + Flyway migrations
+- Redis 7 (ready for Step 3 rider GEO locations)
+- Spring Security + JWT (HS256, >= 24h expiry)
+- OpenAPI / Swagger UI at `/docs`
+
+## Setup
+1. Copy the env template and edit values (never commit `.env`):
+   ```bash
+   cp .env.example .env
+   ```
+2. Start MySQL and Redis:
+   ```bash
+   docker compose up -d
+   ```
+3. Load `.env` into your shell and run the app:
+   ```bash
+   set -a && source .env && set +a
+   ./mvnw spring-boot:run
+   ```
+4. Open Swagger UI at `http://localhost:8080/docs`.
+
+## Run Tests
+With MySQL running (tests use a separate `tomato_test` database created automatically):
+```bash
+set -a && source .env && set +a
+./mvnw test
+```
+By default, tests connect as `root` using `MYSQL_ROOT_PASSWORD` from `.env` (override with `TEST_DB_USER` / `TEST_DB_PASSWORD` if needed).
+
+## Endpoints (Step 1)
+- `POST /api/auth/register` — Public signup for `CUSTOMER`, `RESTAURANT`, or `RIDER` (`ADMIN` is rejected).
+- `POST /api/auth/login` — Returns a Bearer JWT (`expires_in >= 86400` seconds).
+- `GET  /api/auth/me` — Returns the signed-in user (any role).
+- `GET  /api/admin/ping` — `ADMIN`-only role check endpoint.
+- `POST /api/eval/actors` — Test hook (enabled only when `EVAL_ENABLED=true`, otherwise returns `404`). Saves `near.lat`/`near.lng` for eval restaurants and riders and skips BCrypt hashing (eval actors cannot log in with a password).
+
+## Error Format
+Every error response (including `400`, `401`, `403`, `404`, `409`, `500`) uses:
+```json
+{"error":{"code":"...","message":"...","details":[]}}
+```
+
+## Notes
+- Secrets come strictly from environment variables (`JWT_SECRET`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `ADMIN_PASSWORD`).
+- `JWT_SECRET` must be at least 32 bytes for HS256.
+- `JWT_EXPIRATION_SECONDS` must be at least `86400` (24 hours).
