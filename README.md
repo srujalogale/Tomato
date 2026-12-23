@@ -53,6 +53,13 @@ Every error response (including `400`, `401`, `403`, `404`, `409`, `500`) uses:
 ```
 
 ## Notes
-- Secrets come strictly from environment variables (`JWT_SECRET`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `ADMIN_PASSWORD`).
+- Secrets come strictly from environment variables (`JWT_SECRET`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `ADMIN_PASSWORD`, `WEBHOOK_SECRET`).
 - `JWT_SECRET` must be at least 32 bytes for HS256.
 - `JWT_EXPIRATION_SECONDS` must be at least `86400` (24 hours).
+
+## Live Tracking & ETA (Step 4)
+- `GET /api/orders/{id}/track` streams Server-Sent Events (`snapshot`, `status`, `rider_location`, `eta`) with a `: heartbeat` comment every 15 seconds.
+- Browsers cannot send custom headers on `EventSource`, so this endpoint accepts the JWT via `Authorization: Bearer <token>` **or** `?token=<jwt>`.
+- Subscribers are stored **in memory** because this deployment runs as a **single app instance**. Closed/errored connections are removed automatically.
+- **ETA (`eta_seconds`)** is **straight-line (Haversine) distance divided by an assumed speed of 25 km/h** — rider to restaurant before pickup, and rider to customer on/after `PICKED_UP` (`0` on `DELIVERED`, `null` when coordinates are missing or the order is `CANCELLED`).
+- `GET /api/orders/{id}` also returns `rider_location` and `eta_seconds` for polling.

@@ -1,5 +1,6 @@
 package com.tomato.rider;
 
+import com.tomato.rider.dto.RiderLocation;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.geo.Distance;
 import org.springframework.data.geo.GeoResult;
@@ -84,6 +85,19 @@ public class RiderLocationService {
             }
         }
         return riders;
+    }
+
+    /**
+     * Reads a rider's latest coordinates from Redis GEO (null if not present).
+     */
+    public RiderLocation getLocation(Long riderId) {
+        List<Point> points = redis.opsForGeo().position(GEO_KEY, String.valueOf(riderId));
+        if (points == null || points.isEmpty() || points.get(0) == null) {
+            return null;
+        }
+        Point point = points.get(0);
+        // Spring Data Point stores (x = lng, y = lat)
+        return new RiderLocation(point.getY(), point.getX());
     }
 
     public void clearAll() {

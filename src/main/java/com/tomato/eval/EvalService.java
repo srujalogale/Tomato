@@ -74,8 +74,8 @@ public class EvalService {
                     User.NO_PASSWORD_LOGIN,
                     Role.CUSTOMER,
                     null,
-                    null,
-                    null
+                    lat,
+                    lng
             ));
         }
 

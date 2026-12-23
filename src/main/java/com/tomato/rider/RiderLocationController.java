@@ -3,6 +3,7 @@ package com.tomato.rider;
 import com.tomato.auth.Role;
 import com.tomato.common.error.ApiException;
 import com.tomato.rider.dto.UpdateLocationRequest;
+import com.tomato.tracking.TrackingService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -19,9 +20,11 @@ import java.util.Map;
 public class RiderLocationController {
 
     private final RiderLocationService locationService;
+    private final TrackingService trackingService;
 
-    public RiderLocationController(RiderLocationService locationService) {
+    public RiderLocationController(RiderLocationService locationService, TrackingService trackingService) {
         this.locationService = locationService;
+        this.trackingService = trackingService;
     }
 
     @PostMapping("/{id}/location")
@@ -33,6 +36,7 @@ public class RiderLocationController {
     ) {
         requireMatchingRider(id, authentication);
         locationService.updateLocation(id, request.lat(), request.lng());
+        trackingService.publishRiderLocation(id, request.lat(), request.lng());
         return Map.of(
                 "rider_id", id,
                 "lat", request.lat(),

@@ -9,6 +9,7 @@ import com.tomato.order.Order;
 import com.tomato.order.OrderRepository;
 import com.tomato.order.OrderStatus;
 import com.tomato.rider.RiderLocationService;
+import com.tomato.tracking.TrackingService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,6 +20,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
@@ -42,6 +45,7 @@ public class DispatchService {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
     private final RiderLocationService locationService;
+    private final TrackingService trackingService;
     private final TransactionTemplate newReadCommittedTx;
     private final double radiusKm;
     private final long offerTimeoutSeconds;
@@ -53,6 +57,7 @@ public class DispatchService {
             OrderRepository orderRepository,
             UserRepository userRepository,
             RiderLocationService locationService,
+            TrackingService trackingService,
             PlatformTransactionManager transactionManager,
             @Value("${app.dispatch.radius-km:5.0}") double radiusKm,
             @Value("${app.dispatch.offer-timeout-seconds:30}") long offerTimeoutSeconds,
@@ -63,6 +68,7 @@ public class DispatchService {
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
         this.locationService = locationService;
+        this.trackingService = trackingService;
         this.newReadCommittedTx = new TransactionTemplate(transactionManager);
         this.newReadCommittedTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         this.newReadCommittedTx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
@@ -292,6 +298,13 @@ public class DispatchService {
         offerRepository.save(offer);
 
         jobRepository.markPendingJobsDoneForOrder(orderId);
+
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                trackingService.publishStatusUpdate(orderId);
+            }
+        });
 
         return Map.of(
                 "offer_id", offer.getId(),

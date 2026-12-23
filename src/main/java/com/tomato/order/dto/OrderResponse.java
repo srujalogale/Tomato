@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.tomato.order.Order;
 import com.tomato.order.OrderStatus;
 import com.tomato.order.PaymentStatus;
+import com.tomato.rider.dto.RiderLocation;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 
@@ -19,6 +20,8 @@ public record OrderResponse(
         @JsonProperty("customer_id") Long customerId,
         @JsonProperty("restaurant_id") Long restaurantId,
         @JsonProperty("rider_id") Long riderId,
+        @JsonProperty("rider_location") RiderLocation riderLocation,
+        @JsonProperty("eta_seconds") Long etaSeconds,
         @JsonProperty("idempotency_key") String idempotencyKey,
         List<CreateOrderRequest.OrderItem> items,
         @JsonProperty("delivery_lat") Double deliveryLat,
@@ -31,6 +34,15 @@ public record OrderResponse(
     };
 
     public static OrderResponse from(Order order, ObjectMapper objectMapper) {
+        return from(order, objectMapper, null, null);
+    }
+
+    public static OrderResponse from(
+            Order order,
+            ObjectMapper objectMapper,
+            RiderLocation riderLocation,
+            Long etaSeconds
+    ) {
         List<CreateOrderRequest.OrderItem> items = objectMapper.readValue(order.getItemsJson(), ITEMS_TYPE);
         return new OrderResponse(
                 order.getId(),
@@ -40,6 +52,8 @@ public record OrderResponse(
                 order.getCustomerId(),
                 order.getRestaurantId(),
                 order.getRiderId(),
+                riderLocation,
+                etaSeconds,
                 order.getIdempotencyKey(),
                 items,
                 order.getDeliveryLat(),

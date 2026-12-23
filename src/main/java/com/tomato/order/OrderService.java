@@ -7,12 +7,16 @@ import com.tomato.common.error.ApiException;
 import com.tomato.dispatch.DispatchService;
 import com.tomato.order.dto.CreateOrderRequest;
 import com.tomato.order.dto.OrderResponse;
+import com.tomato.rider.dto.RiderLocation;
+import com.tomato.tracking.TrackingService;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.ObjectMapper;
 
@@ -28,6 +32,7 @@ public class OrderService {
     private final OrderEventRepository orderEventRepository;
     private final UserRepository userRepository;
     private final DispatchService dispatchService;
+    private final TrackingService trackingService;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate newTx;
 
@@ -36,6 +41,7 @@ public class OrderService {
             OrderEventRepository orderEventRepository,
             UserRepository userRepository,
             DispatchService dispatchService,
+            TrackingService trackingService,
             ObjectMapper objectMapper,
             PlatformTransactionManager transactionManager
     ) {
@@ -43,6 +49,7 @@ public class OrderService {
         this.orderEventRepository = orderEventRepository;
         this.userRepository = userRepository;
         this.dispatchService = dispatchService;
+        this.trackingService = trackingService;
         this.objectMapper = objectMapper;
         this.newTx = new TransactionTemplate(transactionManager);
         this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -69,6 +76,16 @@ public class OrderService {
             throw ApiException.badRequest("VALIDATION_ERROR", "restaurant_id must belong to a RESTAURANT account");
         }
 
+        User customer = userRepository.findById(customerId)
+                .orElseThrow(() -> ApiException.unauthorized("Customer account not found"));
+
+        Double deliveryLat = request.deliveryLat() != null && request.deliveryLng() != null
+                ? request.deliveryLat()
+                : customer.getLat();
+        Double deliveryLng = request.deliveryLat() != null && request.deliveryLng() != null
+                ? request.deliveryLng()
+                : customer.getLng();
+
         BigDecimal total = calculateTotal(request.items());
         String itemsJson = objectMapper.writeValueAsString(request.items());
 
@@ -80,8 +97,8 @@ public class OrderService {
                         key,
                         total,
                         itemsJson,
-                        request.deliveryLat(),
-                        request.deliveryLng()
+                        deliveryLat,
+                        deliveryLng
                 );
                 Order persisted = orderRepository.saveAndFlush(order);
                 orderEventRepository.save(new OrderEvent(
@@ -111,7 +128,9 @@ public class OrderService {
         if (!canView(order, actorId, actorRole)) {
             throw ApiException.forbidden("You do not have permission to view this order");
         }
-        return OrderResponse.from(order, objectMapper);
+        RiderLocation riderLocation = trackingService.getRiderLocation(order);
+        Long etaSeconds = trackingService.calculateEta(order, riderLocation);
+        return OrderResponse.from(order, objectMapper, riderLocation, etaSeconds);
     }
 
     @Transactional
@@ -148,7 +167,17 @@ public class OrderService {
             dispatchService.enqueueDispatchJob(order.getId());
         }
 
-        return OrderResponse.from(order, objectMapper);
+        Long committedOrderId = order.getId();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                trackingService.publishStatusUpdate(committedOrderId);
+            }
+        });
+
+        RiderLocation riderLocation = trackingService.getRiderLocation(order);
+        Long etaSeconds = trackingService.calculateEta(order, riderLocation);
+        return OrderResponse.from(order, objectMapper, riderLocation, etaSeconds);
     }
 
     private boolean canView(Order order, Long actorId, Role actorRole) {

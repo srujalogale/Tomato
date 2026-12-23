@@ -94,8 +94,8 @@ class EvalEnabledIntegrationTest {
         assertThat(restaurant.getLng()).isEqualTo(77.5946);
 
         assertThat(customer.getPasswordHash()).isEqualTo(User.NO_PASSWORD_LOGIN);
-        assertThat(customer.getLat()).isNull();
-        assertThat(customer.getLng()).isNull();
+        assertThat(customer.getLat()).isEqualTo(12.9716);
+        assertThat(customer.getLng()).isEqualTo(77.5946);
 
         // Eval actor cannot log in with a password (even with the sentinel itself)
         mockMvc.perform(post("/api/auth/login")
