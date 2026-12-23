@@ -44,3 +44,6 @@ app:
     password: ${ADMIN_PASSWORD:}
   eval:
     enabled: ${EVAL_ENABLED:false}
+  webhook:
+    secret: ${WEBHOOK_SECRET}
+    max-age-seconds: ${WEBHOOK_MAX_AGE_SECONDS:300}

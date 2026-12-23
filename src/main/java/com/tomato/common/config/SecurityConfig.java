@@ -50,6 +50,7 @@ public class SecurityConfig {
                                 "/api/auth/register",
                                 "/api/auth/login",
                                 "/api/eval/actors",
+                                "/api/payments/webhook",
                                 "/docs",
                                 "/docs/**",
                                 "/swagger-ui.html",

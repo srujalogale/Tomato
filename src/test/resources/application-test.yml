@@ -23,3 +23,6 @@ app:
     password: TestAdminPassword123!
   eval:
     enabled: false
+  webhook:
+    secret: ${WEBHOOK_SECRET:test-only-webhook-secret-not-for-production}
+    max-age-seconds: 300
