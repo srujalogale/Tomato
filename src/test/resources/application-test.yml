@@ -11,6 +11,10 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
 
 app:
   jwt:
@@ -26,3 +30,10 @@ app:
   webhook:
     secret: ${WEBHOOK_SECRET:test-only-webhook-secret-not-for-production}
     max-age-seconds: 300
+  dispatch:
+    radius-km: 5.0
+    offer-timeout-seconds: 30
+    retry-delay-seconds: 1
+    offline-seconds: 60
+    poll-interval-ms: 500
+    scheduler-enabled: false

@@ -47,3 +47,10 @@ app:
   webhook:
     secret: ${WEBHOOK_SECRET}
     max-age-seconds: ${WEBHOOK_MAX_AGE_SECONDS:300}
+  dispatch:
+    radius-km: ${DISPATCH_RADIUS_KM:5.0}
+    offer-timeout-seconds: ${DISPATCH_OFFER_TIMEOUT_SECONDS:30}
+    retry-delay-seconds: ${DISPATCH_RETRY_DELAY_SECONDS:2}
+    offline-seconds: ${RIDER_OFFLINE_SECONDS:60}
+    poll-interval-ms: ${DISPATCH_POLL_INTERVAL_MS:500}
+    scheduler-enabled: ${DISPATCH_SCHEDULER_ENABLED:true}

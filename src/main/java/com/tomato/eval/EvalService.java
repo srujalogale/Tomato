@@ -6,6 +6,7 @@ import com.tomato.auth.User;
 import com.tomato.auth.UserRepository;
 import com.tomato.eval.dto.EvalActorsRequest;
 import com.tomato.eval.dto.EvalActorsResponse;
+import com.tomato.rider.RiderLocationService;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -20,10 +21,12 @@ public class EvalService {
 
     private final UserRepository userRepository;
     private final JwtService jwtService;
+    private final RiderLocationService riderLocationService;
 
-    public EvalService(UserRepository userRepository, JwtService jwtService) {
+    public EvalService(UserRepository userRepository, JwtService jwtService, RiderLocationService riderLocationService) {
         this.userRepository = userRepository;
         this.jwtService = jwtService;
+        this.riderLocationService = riderLocationService;
     }
 
     /**
@@ -81,6 +84,10 @@ public class EvalService {
         all.addAll(restaurantUsers);
         all.addAll(customerUsers);
         userRepository.saveAll(all);
+
+        for (User riderUser : riderUsers) {
+            riderLocationService.updateLocation(riderUser.getId(), lat, lng);
+        }
 
         List<EvalActorsResponse.RiderActor> riders = riderUsers.stream()
                 .map(u -> new EvalActorsResponse.RiderActor(u.getId(), jwtService.generateToken(u), u.getCapacity()))

@@ -4,6 +4,8 @@ import com.tomato.auth.JwtService;
 import com.tomato.auth.Role;
 import com.tomato.auth.User;
 import com.tomato.auth.UserRepository;
+import com.tomato.dispatch.DispatchJobRepository;
+import com.tomato.dispatch.OfferRepository;
 import com.tomato.order.*;
 import com.tomato.payment.PaymentEventRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -55,6 +57,12 @@ class OrderIntegrationTest {
     private PaymentEventRepository paymentEventRepository;
 
     @Autowired
+    private OfferRepository offerRepository;
+
+    @Autowired
+    private DispatchJobRepository dispatchJobRepository;
+
+    @Autowired
     private JwtService jwtService;
 
     private User customer;
@@ -67,6 +75,8 @@ class OrderIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        dispatchJobRepository.deleteAll();
+        offerRepository.deleteAll();
         orderEventRepository.deleteAll();
         paymentEventRepository.deleteAll();
         orderRepository.deleteAll();
@@ -85,6 +95,8 @@ class OrderIntegrationTest {
 
     @AfterEach
     void tearDown() {
+        dispatchJobRepository.deleteAll();
+        offerRepository.deleteAll();
         orderEventRepository.deleteAll();
         paymentEventRepository.deleteAll();
         orderRepository.deleteAll();

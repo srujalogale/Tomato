@@ -4,6 +4,7 @@ import com.tomato.auth.Role;
 import com.tomato.auth.User;
 import com.tomato.auth.UserRepository;
 import com.tomato.common.error.ApiException;
+import com.tomato.dispatch.DispatchService;
 import com.tomato.order.dto.CreateOrderRequest;
 import com.tomato.order.dto.OrderResponse;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -26,6 +27,7 @@ public class OrderService {
     private final OrderRepository orderRepository;
     private final OrderEventRepository orderEventRepository;
     private final UserRepository userRepository;
+    private final DispatchService dispatchService;
     private final ObjectMapper objectMapper;
     private final TransactionTemplate newTx;
 
@@ -33,12 +35,14 @@ public class OrderService {
             OrderRepository orderRepository,
             OrderEventRepository orderEventRepository,
             UserRepository userRepository,
+            DispatchService dispatchService,
             ObjectMapper objectMapper,
             PlatformTransactionManager transactionManager
     ) {
         this.orderRepository = orderRepository;
         this.orderEventRepository = orderEventRepository;
         this.userRepository = userRepository;
+        this.dispatchService = dispatchService;
         this.objectMapper = objectMapper;
         this.newTx = new TransactionTemplate(transactionManager);
         this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -139,6 +143,10 @@ public class OrderService {
         order.transitionTo(targetStatus);
         orderRepository.save(order);
         orderEventRepository.save(new OrderEvent(order.getId(), current, targetStatus, actorId, actorRole));
+
+        if (targetStatus == OrderStatus.READY) {
+            dispatchService.enqueueDispatchJob(order.getId());
+        }
 
         return OrderResponse.from(order, objectMapper);
     }

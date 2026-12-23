@@ -2,6 +2,7 @@ package com.tomato;
 
 import com.tomato.auth.User;
 import com.tomato.auth.UserRepository;
+import com.tomato.rider.RiderLocationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,8 +36,12 @@ class EvalEnabledIntegrationTest {
     @Autowired
     private UserRepository userRepository;
 
+    @Autowired
+    private RiderLocationService riderLocationService;
+
     @BeforeEach
     void cleanEvalUsers() {
+        riderLocationService.clearAll();
         userRepository.findAll().stream()
                 .filter(u -> u.getEmail().endsWith("@eval.local"))
                 .forEach(userRepository::delete);
@@ -82,6 +87,7 @@ class EvalEnabledIntegrationTest {
         assertThat(rider.getCapacity()).isEqualTo(3);
         assertThat(rider.getLat()).isEqualTo(12.9716);
         assertThat(rider.getLng()).isEqualTo(77.5946);
+        assertThat(riderLocationService.findNearestOnlineRiders(12.9716, 77.5946, 5.0)).contains(riderId);
 
         assertThat(restaurant.getPasswordHash()).isEqualTo(User.NO_PASSWORD_LOGIN);
         assertThat(restaurant.getLat()).isEqualTo(12.9716);
