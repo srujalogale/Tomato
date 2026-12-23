@@ -27,14 +27,13 @@ public interface OfferRepository extends JpaRepository<Offer, Long> {
     List<Offer> findOpenUnexpiredByRiderId(@Param("riderId") Long riderId);
 
     @Query(value = """
-            SELECT * FROM offers
+            SELECT id, order_id, rider_id FROM offers
             WHERE status = 'OPEN'
               AND expires_at <= NOW(6)
             ORDER BY expires_at ASC, id ASC
             LIMIT 50
-            FOR UPDATE SKIP LOCKED
             """, nativeQuery = true)
-    List<Offer> findExpiredOpenForUpdate();
+    List<Object[]> findExpiredOpenOfferRefs();
 
     @Query(value = """
             SELECT COUNT(*) FROM offers

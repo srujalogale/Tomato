@@ -406,6 +406,119 @@ class DispatchIntegrationTest {
         assertThat(jobRepository.findById(jobs.get(0).getId()).orElseThrow().getStatus()).isEqualTo(DispatchJobStatus.DONE);
     }
 
+    @Test
+    void concurrentAcceptAndExpiryDoNotDeadlockAndLeaveConsistentState() throws Exception {
+        User rider = createRider("race-exp@dispatch.test", 5);
+        int rounds = 20;
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        for (int i = 0; i < rounds; i++) {
+            Order order = createReadyOrder("exp-race-" + i);
+            Offer offer = offerRepository.saveAndFlush(
+                    new Offer(order.getId(), rider.getId(), offerRepository.dbTimePlusSeconds(30).toInstant())
+            );
+            // Force DB expiry right before racing acceptOffer and expireOffers together.
+            jdbcTemplate.update(
+                    "UPDATE offers SET expires_at = DATE_SUB(NOW(6), INTERVAL 1 SECOND) WHERE id = ?",
+                    offer.getId()
+            );
+
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+
+            Future<Integer> acceptFuture = executor.submit(() -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return mockMvc.perform(post("/api/riders/" + rider.getId() + "/offers/" + offer.getId() + "/accept")
+                                .header("Authorization", bearer(rider)))
+                        .andReturn().getResponse().getStatus();
+            });
+
+            Future<Integer> expireFuture = executor.submit(() -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return dispatchService.expireOffers();
+            });
+
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            int acceptStatus = acceptFuture.get(10, TimeUnit.SECONDS);
+            int expiredCount = expireFuture.get(10, TimeUnit.SECONDS);
+
+            // Must NEVER deadlock/500: late accept MUST return 410, and offer must end EXPIRED with order unassigned.
+            assertThat(acceptStatus).isEqualTo(410);
+            assertThat(expiredCount).isEqualTo(1);
+
+            Offer finalOffer = offerRepository.findById(offer.getId()).orElseThrow();
+            Order finalOrder = orderRepository.findById(order.getId()).orElseThrow();
+            assertThat(finalOffer.getStatus()).isEqualTo(OfferStatus.EXPIRED);
+            assertThat(finalOrder.getRiderId()).isNull();
+            assertThat(jobRepository.countByOrderIdAndStatus(order.getId(), DispatchJobStatus.PENDING)).isEqualTo(1);
+        }
+
+        executor.shutdownNow();
+    }
+
+    @Test
+    void concurrentAcceptAndExpiryOnSameActiveOfferExactlyOneWins() throws Exception {
+        User rider = createRider("race-open-exp@dispatch.test", 20);
+        int rounds = 10;
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+
+        for (int i = 0; i < rounds; i++) {
+            Order order = createReadyOrder("open-exp-race-" + i);
+            Offer offer = offerRepository.saveAndFlush(
+                    new Offer(order.getId(), rider.getId(), offerRepository.dbTimePlusSeconds(30).toInstant())
+            );
+            // Set expires_at to exact DB moment right before racing acceptOffer vs expireOffers.
+            jdbcTemplate.update(
+                    "UPDATE offers SET expires_at = DATE_ADD(NOW(6), INTERVAL 150000 MICROSECOND) WHERE id = ?",
+                    offer.getId()
+            );
+
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+
+            Future<Integer> acceptFuture = executor.submit(() -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                return mockMvc.perform(post("/api/riders/" + rider.getId() + "/offers/" + offer.getId() + "/accept")
+                                .header("Authorization", bearer(rider)))
+                        .andReturn().getResponse().getStatus();
+            });
+
+            Future<Integer> expireFuture = executor.submit(() -> {
+                ready.countDown();
+                start.await(5, TimeUnit.SECONDS);
+                Thread.sleep(160L);
+                return dispatchService.expireOffers();
+            });
+
+            assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+            start.countDown();
+
+            int acceptStatus = acceptFuture.get(10, TimeUnit.SECONDS);
+            int expiredCount = expireFuture.get(10, TimeUnit.SECONDS);
+
+            Offer finalOffer = offerRepository.findById(offer.getId()).orElseThrow();
+            Order finalOrder = orderRepository.findById(order.getId()).orElseThrow();
+
+            if (acceptStatus == 200) {
+                assertThat(expiredCount).isZero();
+                assertThat(finalOffer.getStatus()).isEqualTo(OfferStatus.ACCEPTED);
+                assertThat(finalOrder.getRiderId()).isEqualTo(rider.getId());
+            } else {
+                assertThat(acceptStatus).isEqualTo(410);
+                assertThat(expiredCount).isEqualTo(1);
+                assertThat(finalOffer.getStatus()).isEqualTo(OfferStatus.EXPIRED);
+                assertThat(finalOrder.getRiderId()).isNull();
+            }
+        }
+
+        executor.shutdownNow();
+    }
+
     private User createRider(String email, int capacity) {
         return userRepository.save(new User("Rider", email, User.NO_PASSWORD_LOGIN, Role.RIDER, capacity, null, null));
     }

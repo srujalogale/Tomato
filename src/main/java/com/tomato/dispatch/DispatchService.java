@@ -15,8 +15,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
@@ -24,6 +27,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+/**
+ * Lock order invariant across ALL transactions (worker, expiry job, accept):
+ *   ORDER row -> RIDER (users) row -> OFFER row
+ * Keeping every path in this exact order prevents InnoDB deadlocks.
+ */
 @Service
 public class DispatchService {
 
@@ -34,6 +42,7 @@ public class DispatchService {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
     private final RiderLocationService locationService;
+    private final TransactionTemplate newReadCommittedTx;
     private final double radiusKm;
     private final long offerTimeoutSeconds;
     private final long retryDelaySeconds;
@@ -44,6 +53,7 @@ public class DispatchService {
             OrderRepository orderRepository,
             UserRepository userRepository,
             RiderLocationService locationService,
+            PlatformTransactionManager transactionManager,
             @Value("${app.dispatch.radius-km:5.0}") double radiusKm,
             @Value("${app.dispatch.offer-timeout-seconds:30}") long offerTimeoutSeconds,
             @Value("${app.dispatch.retry-delay-seconds:2}") long retryDelaySeconds
@@ -53,6 +63,9 @@ public class DispatchService {
         this.orderRepository = orderRepository;
         this.userRepository = userRepository;
         this.locationService = locationService;
+        this.newReadCommittedTx = new TransactionTemplate(transactionManager);
+        this.newReadCommittedTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.newReadCommittedTx.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         this.radiusKm = radiusKm;
         this.offerTimeoutSeconds = offerTimeoutSeconds;
         this.retryDelaySeconds = retryDelaySeconds;
@@ -67,31 +80,53 @@ public class DispatchService {
     }
 
     /**
-     * Marks OPEN offers whose DB expires_at has passed as EXPIRED, and re-enqueues dispatch
-     * if the order is still READY and unassigned.
+     * Scans expired OPEN offer IDs with a non-locking projection, then expires each one
+     * in its own transaction locking strictly: ORDER -> RIDER -> OFFER.
      */
-    @Transactional
     public int expireOffers() {
-        List<Offer> expired = offerRepository.findExpiredOpenForUpdate();
-        int count = 0;
-        for (Offer offer : expired) {
-            offer.expire();
-            offerRepository.save(offer);
-            count++;
-
-            Order order = orderRepository.findById(offer.getOrderId()).orElse(null);
-            if (order != null && order.getStatus() == OrderStatus.READY && order.getRiderId() == null) {
-                enqueueDispatchJob(order.getId());
+        List<Object[]> refs = offerRepository.findExpiredOpenOfferRefs();
+        int expiredCount = 0;
+        for (Object[] row : refs) {
+            Long offerId = ((Number) row[0]).longValue();
+            Long orderId = ((Number) row[1]).longValue();
+            Long riderId = ((Number) row[2]).longValue();
+            Boolean expired = newReadCommittedTx.execute(status -> expireSingleOffer(offerId, orderId, riderId));
+            if (Boolean.TRUE.equals(expired)) {
+                expiredCount++;
             }
         }
-        return count;
+        return expiredCount;
+    }
+
+    private boolean expireSingleOffer(Long offerId, Long orderId, Long riderId) {
+        // 1. Lock ORDER row first.
+        Order order = orderRepository.findByIdForUpdate(orderId).orElse(null);
+        // 2. Lock RIDER row second.
+        userRepository.findByIdForUpdate(riderId);
+        // 3. Lock OFFER row third (fresh from MySQL — no prior entity load).
+        Offer offer = offerRepository.findByIdForUpdate(offerId).orElse(null);
+        if (offer == null || offer.getStatus() != OfferStatus.OPEN) {
+            return false;
+        }
+        Integer expiredFlag = offerRepository.isExpiredInDb(offerId);
+        if (expiredFlag == null || expiredFlag != 1) {
+            return false;
+        }
+
+        offer.expire();
+        offerRepository.save(offer);
+
+        if (order != null && order.getStatus() == OrderStatus.READY && order.getRiderId() == null) {
+            enqueueDispatchJob(order.getId());
+        }
+        return true;
     }
 
     /**
      * Claims and processes ONE pending dispatch job using FOR UPDATE SKIP LOCKED.
-     * Returns true if a job was claimed (so the caller can loop until the queue is drained).
+     * Lock order: dispatch_jobs (disjoint queue table) -> ORDER -> RIDER (single chosen) -> OFFER (insert).
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean processNextJob() {
         Optional<DispatchJob> claimed = jobRepository.claimNextPendingJob();
         if (claimed.isEmpty()) {
@@ -99,6 +134,7 @@ public class DispatchService {
         }
         DispatchJob job = claimed.get();
 
+        // 1. Lock ORDER row first.
         Order order = orderRepository.findByIdForUpdate(job.getOrderId()).orElse(null);
         if (order == null || order.getStatus() != OrderStatus.READY || order.getRiderId() != null) {
             job.markDone();
@@ -126,39 +162,58 @@ public class DispatchService {
         );
         Set<Long> alreadyOffered = offerRepository.findRiderIdsByOrderId(order.getId());
 
+        // Pick the nearest candidate that currently looks free (non-locking scan).
+        Long chosenRiderId = null;
         for (Long riderId : candidates) {
             if (alreadyOffered.contains(riderId)) {
                 continue;
             }
-            User rider = userRepository.findById(riderId).orElse(null);
-            if (rider == null || rider.getRole() != Role.RIDER || rider.getCapacity() == null) {
+            User candidate = userRepository.findById(riderId).orElse(null);
+            if (candidate == null || candidate.getRole() != Role.RIDER || candidate.getCapacity() == null) {
                 continue;
             }
-            long activeOrders = orderRepository.countActiveByRiderId(riderId);
-            if (activeOrders >= rider.getCapacity()) {
-                continue;
-            }
-
-            try {
-                Instant expiresAt = offerRepository.dbTimePlusSeconds(offerTimeoutSeconds).toInstant();
-                offerRepository.saveAndFlush(new Offer(order.getId(), riderId, expiresAt));
-                job.markDone();
-                jobRepository.save(job);
-                return true;
-            } catch (DataIntegrityViolationException ex) {
-                // Another worker already created the single open offer (or offered this rider).
-                log.debug("Offer race for order {}: {}", order.getId(), ex.getMessage());
-                if (offerRepository.countOpenUnexpiredByOrderId(order.getId()) > 0) {
-                    job.markDone();
-                    jobRepository.save(job);
-                    return true;
-                }
+            if (orderRepository.countActiveByRiderId(riderId) < candidate.getCapacity()) {
+                chosenRiderId = riderId;
+                break;
             }
         }
 
-        // No eligible rider right now -> re-queue and retry. Never drop the order.
-        retryLater(job, "No eligible online rider within " + radiusKm + " km");
-        return true;
+        if (chosenRiderId == null) {
+            // No eligible rider right now -> re-queue and retry. Never drop the order.
+            retryLater(job, "No eligible online rider within " + radiusKm + " km");
+            return true;
+        }
+
+        // 2. Lock only the single chosen RIDER row (prevents multi-rider lock-order cycles).
+        User lockedRider = userRepository.findByIdForUpdate(chosenRiderId).orElse(null);
+        if (lockedRider == null || lockedRider.getRole() != Role.RIDER || lockedRider.getCapacity() == null) {
+            retryImmediately(job, "Chosen rider no longer valid");
+            return true;
+        }
+
+        // Re-check capacity after acquiring the rider lock (READ_COMMITTED sees latest commits).
+        if (orderRepository.countActiveByRiderId(chosenRiderId) >= lockedRider.getCapacity()) {
+            retryImmediately(job, "Chosen rider filled up before offer creation");
+            return true;
+        }
+
+        // 3. Create OFFER row (enforces single open offer via uk_offers_single_open_order).
+        try {
+            Instant expiresAt = offerRepository.dbTimePlusSeconds(offerTimeoutSeconds).toInstant();
+            offerRepository.saveAndFlush(new Offer(order.getId(), chosenRiderId, expiresAt));
+            job.markDone();
+            jobRepository.save(job);
+            return true;
+        } catch (DataIntegrityViolationException ex) {
+            log.debug("Offer race for order {}: {}", order.getId(), ex.getMessage());
+            if (offerRepository.countOpenUnexpiredByOrderId(order.getId()) > 0) {
+                job.markDone();
+                jobRepository.save(job);
+            } else {
+                retryImmediately(job, "Offer insert race; retrying");
+            }
+            return true;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -170,12 +225,12 @@ public class DispatchService {
     }
 
     /**
-     * Accepts an offer in ONE transaction:
-     * 1. Look up (order_id, rider_id) without caching the Offer entity.
-     * 2. Lock the ORDER row first.
-     * 3. Lock the RIDER row second (always order -> rider to prevent deadlocks).
-     * 4. Lock and load the fresh Offer row, then check expiry using MySQL DB time.
-     * 5. Verify offer OPEN & not expired, order READY & unassigned, rider active orders < capacity.
+     * Accepts an offer in ONE transaction with strict lock order:
+     * 1. Look up (order_id, rider_id) with a non-caching projection.
+     * 2. Lock ORDER row first.
+     * 3. Lock RIDER row second.
+     * 4. Lock OFFER row third (fresh from MySQL) and check expiry using MySQL DB time.
+     * 5. Verify offer OPEN & unexpired, order READY & unassigned, rider active orders < capacity.
      * 6. Assign rider, mark offer ACCEPTED, and close pending dispatch jobs for the order.
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -190,15 +245,15 @@ public class DispatchService {
             throw ApiException.forbidden("Offer does not belong to this rider");
         }
 
-        // Lock ORDER row FIRST.
+        // 1. Lock ORDER row FIRST.
         Order order = orderRepository.findByIdForUpdate(orderId)
                 .orElseThrow(() -> ApiException.notFound("Order not found"));
 
-        // Lock RIDER row SECOND (consistent lock ordering avoids deadlocks).
+        // 2. Lock RIDER row SECOND.
         User rider = userRepository.findByIdForUpdate(riderId)
                 .orElseThrow(() -> ApiException.notFound("Rider not found"));
 
-        // Lock and read fresh OFFER state (no stale L1 cache).
+        // 3. Lock and read fresh OFFER row THIRD (no stale L1 cache).
         Offer offer = offerRepository.findByIdForUpdate(offerId)
                 .orElseThrow(() -> ApiException.notFound("Offer not found"));
 
@@ -248,6 +303,12 @@ public class DispatchService {
 
     private void retryLater(DispatchJob job, String reason) {
         Instant nextRun = offerRepository.dbTimePlusSeconds(retryDelaySeconds).toInstant();
+        job.retryAt(nextRun, reason);
+        jobRepository.save(job);
+    }
+
+    private void retryImmediately(DispatchJob job, String reason) {
+        Instant nextRun = offerRepository.dbTimePlusSeconds(0).toInstant();
         job.retryAt(nextRun, reason);
         jobRepository.save(job);
     }
