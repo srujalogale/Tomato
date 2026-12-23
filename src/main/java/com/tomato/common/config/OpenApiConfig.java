@@ -18,8 +18,8 @@ public class OpenApiConfig {
         return new OpenAPI()
                 .info(new Info()
                         .title("Tomato Dispatch API")
-                        .version("0.4.0")
-                        .description("Food delivery dispatch backend (Step 1-4: Auth, Orders, Webhook, Dispatch, SSE Tracking & ETA)"))
+                        .version("0.5.0")
+                        .description("Food delivery dispatch backend (Steps 1-5: Auth, Orders, Webhook, Dispatch, SSE Tracking & ETA, AI Support)"))
                 .addSecurityItem(new SecurityRequirement().addList(BEARER_SCHEME))
                 .components(new Components().addSecuritySchemes(
                         BEARER_SCHEME,

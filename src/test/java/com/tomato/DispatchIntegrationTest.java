@@ -519,6 +519,26 @@ class DispatchIntegrationTest {
         executor.shutdownNow();
     }
 
+    @Test
+    void riderWithCapacity2IsNotFloodedWithMoreThan2OpenOffers() {
+        User rider = createRider("no-flood@dispatch.test", 2);
+        locationService.updateLocation(rider.getId(), REST_LAT, REST_LNG);
+
+        for (int i = 0; i < 5; i++) {
+            Order order = createReadyOrder("no-flood-" + i);
+            dispatchService.enqueueDispatchJob(order.getId());
+        }
+
+        for (int i = 0; i < 5; i++) {
+            dispatchService.processNextJob();
+        }
+
+        assertThat(offerRepository.findOpenUnexpiredByRiderId(rider.getId())).hasSize(2);
+        assertThat(jobRepository.findAll().stream()
+                .filter(j -> j.getStatus() == DispatchJobStatus.PENDING)
+                .count()).isEqualTo(3);
+    }
+
     private User createRider(String email, int capacity) {
         return userRepository.save(new User("Rider", email, User.NO_PASSWORD_LOGIN, Role.RIDER, capacity, null, null));
     }

@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 public class DispatchWorker {
 
     private static final Logger log = LoggerFactory.getLogger(DispatchWorker.class);
-    private static final int MAX_JOBS_PER_TICK = 25;
+    private static final int MAX_JOBS_PER_TICK = 100;
 
     private final DispatchService dispatchService;
 

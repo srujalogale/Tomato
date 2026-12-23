@@ -37,3 +37,7 @@ app:
     offline-seconds: 60
     poll-interval-ms: 500
     scheduler-enabled: false
+  gemini:
+    api-key: ""
+    model: gemini-3.5-flash-lite
+    timeout-seconds: 5

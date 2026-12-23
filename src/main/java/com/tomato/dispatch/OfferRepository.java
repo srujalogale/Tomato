@@ -43,11 +43,21 @@ public interface OfferRepository extends JpaRepository<Offer, Long> {
             """, nativeQuery = true)
     long countOpenUnexpiredByOrderId(@Param("orderId") Long orderId);
 
+    @Query(value = """
+            SELECT COUNT(*) FROM offers
+            WHERE rider_id = :riderId
+              AND status = 'OPEN'
+              AND expires_at > NOW(6)
+            """, nativeQuery = true)
+    long countOpenUnexpiredByRiderId(@Param("riderId") Long riderId);
+
     @Query(value = "SELECT CASE WHEN expires_at <= NOW(6) THEN 1 ELSE 0 END FROM offers WHERE id = :offerId", nativeQuery = true)
     Integer isExpiredInDb(@Param("offerId") Long offerId);
 
     @Query("select o.riderId from Offer o where o.orderId = :orderId")
     Set<Long> findRiderIdsByOrderId(@Param("orderId") Long orderId);
+
+    List<Offer> findByOrderIdOrderByCreatedAtAsc(Long orderId);
 
     @Query(value = "SELECT order_id, rider_id FROM offers WHERE id = :offerId", nativeQuery = true)
     List<Object[]> findOfferRefs(@Param("offerId") Long offerId);

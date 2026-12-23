@@ -31,6 +31,12 @@ public class OrderEvent {
     @Column(name = "actor_role", nullable = false, length = 20)
     private Role actorRole;
 
+    @Column(name = "delay_reason", length = 32)
+    private String delayReason;
+
+    @Column(length = 255)
+    private String note;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -38,11 +44,25 @@ public class OrderEvent {
     }
 
     public OrderEvent(Long orderId, OrderStatus fromStatus, OrderStatus toStatus, Long actorId, Role actorRole) {
+        this(orderId, fromStatus, toStatus, actorId, actorRole, null, null);
+    }
+
+    public OrderEvent(
+            Long orderId,
+            OrderStatus fromStatus,
+            OrderStatus toStatus,
+            Long actorId,
+            Role actorRole,
+            String delayReason,
+            String note
+    ) {
         this.orderId = orderId;
         this.fromStatus = fromStatus;
         this.toStatus = toStatus;
         this.actorId = actorId;
         this.actorRole = actorRole;
+        this.delayReason = delayReason;
+        this.note = note != null && note.length() > 255 ? note.substring(0, 255) : note;
         this.createdAt = Instant.now();
     }
 
@@ -68,6 +88,14 @@ public class OrderEvent {
 
     public Role getActorRole() {
         return actorRole;
+    }
+
+    public String getDelayReason() {
+        return delayReason;
+    }
+
+    public String getNote() {
+        return note;
     }
 
     public Instant getCreatedAt() {

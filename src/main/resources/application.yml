@@ -54,3 +54,7 @@ app:
     offline-seconds: ${RIDER_OFFLINE_SECONDS:60}
     poll-interval-ms: ${DISPATCH_POLL_INTERVAL_MS:500}
     scheduler-enabled: ${DISPATCH_SCHEDULER_ENABLED:true}
+  gemini:
+    api-key: ${GEMINI_API_KEY:}
+    model: ${GEMINI_MODEL:gemini-3.5-flash-lite}
+    timeout-seconds: ${GEMINI_TIMEOUT_SECONDS:8}

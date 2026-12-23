@@ -178,7 +178,9 @@ public class DispatchService {
             if (candidate == null || candidate.getRole() != Role.RIDER || candidate.getCapacity() == null) {
                 continue;
             }
-            if (orderRepository.countActiveByRiderId(riderId) < candidate.getCapacity()) {
+            long committedLoad = orderRepository.countActiveByRiderId(riderId)
+                    + offerRepository.countOpenUnexpiredByRiderId(riderId);
+            if (committedLoad < candidate.getCapacity()) {
                 chosenRiderId = riderId;
                 break;
             }
@@ -197,8 +199,10 @@ public class DispatchService {
             return true;
         }
 
-        // Re-check capacity after acquiring the rider lock (READ_COMMITTED sees latest commits).
-        if (orderRepository.countActiveByRiderId(chosenRiderId) >= lockedRider.getCapacity()) {
+        // Re-check active orders + open unexpired offers after acquiring the rider lock.
+        long lockedLoad = orderRepository.countActiveByRiderId(chosenRiderId)
+                + offerRepository.countOpenUnexpiredByRiderId(chosenRiderId);
+        if (lockedLoad >= lockedRider.getCapacity()) {
             retryImmediately(job, "Chosen rider filled up before offer creation");
             return true;
         }
@@ -297,8 +301,8 @@ public class DispatchService {
         offer.accept();
         offerRepository.save(offer);
 
-        jobRepository.markPendingJobsDoneForOrder(orderId);
-
+        // Pending dispatch_jobs for this order are left for the worker to mark DONE
+        // when it sees order.getRiderId() != null, avoiding cross-table lock cycles.
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
