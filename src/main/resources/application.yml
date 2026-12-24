@@ -61,4 +61,5 @@ app:
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     max-requests: ${RATE_LIMIT_MAX_REQUESTS:10}
+    orders-max-requests: ${RATE_LIMIT_ORDERS_MAX_REQUESTS:600}
     window-seconds: ${RATE_LIMIT_WINDOW_SECONDS:60}

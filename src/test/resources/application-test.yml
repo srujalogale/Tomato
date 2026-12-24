@@ -44,4 +44,5 @@ app:
   rate-limit:
     enabled: false
     max-requests: 10
+    orders-max-requests: 600
     window-seconds: 60

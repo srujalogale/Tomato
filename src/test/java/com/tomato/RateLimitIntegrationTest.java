@@ -144,29 +144,59 @@ class RateLimitIntegrationTest {
     }
 
     @Test
-    void createOrdersIsRateLimitedTo10PerMinutePerIp() throws Exception {
+    void threeHundredOrdersFromOneIpAcrossDifferentCustomersAllSucceed() throws Exception {
+        String sameIp = "203.0.113.50";
+        String body = "{\"restaurant_id\":" + restaurant.getId()
+                + ",\"items\":[{\"name\":\"Tea\",\"quantity\":1,\"price\":20.00}]}";
+
+        for (int i = 0; i < 300; i++) {
+            User cust = userRepository.save(new User(
+                    "Cust " + i,
+                    "rl-batch-" + i + "@test.local",
+                    User.NO_PASSWORD_LOGIN,
+                    Role.CUSTOMER,
+                    null,
+                    12.97,
+                    77.59
+            ));
+            String token = "Bearer " + jwtService.generateToken(cust);
+            mockMvc.perform(post("/api/orders")
+                            .header("X-Forwarded-For", sameIp)
+                            .header("Authorization", token)
+                            .header("Idempotency-Key", "rl-multi-" + i)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isCreated());
+        }
+    }
+
+    @Test
+    void singleCustomerSendingMoreThan600OrdersInAMinuteGets429() throws Exception {
         String token = "Bearer " + jwtService.generateToken(customer);
         String body = "{\"restaurant_id\":" + restaurant.getId()
                 + ",\"items\":[{\"name\":\"Tea\",\"quantity\":1,\"price\":20.00}]}";
 
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 600; i++) {
             mockMvc.perform(post("/api/orders")
-                            .header("X-Forwarded-For", "203.0.113.30")
+                            .header("X-Forwarded-For", "203.0.113.60")
                             .header("Authorization", token)
-                            .header("Idempotency-Key", "rl-order-" + i)
+                            .header("Idempotency-Key", "rl-cust-" + i)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(body))
                     .andExpect(status().isCreated());
         }
 
+        // 601st order from the same customer (even from a different IP!) -> 429 standard error
         mockMvc.perform(post("/api/orders")
-                        .header("X-Forwarded-For", "203.0.113.30")
+                        .header("X-Forwarded-For", "203.0.113.61")
                         .header("Authorization", token)
-                        .header("Idempotency-Key", "rl-order-11")
+                        .header("Idempotency-Key", "rl-cust-601")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isTooManyRequests())
+                .andExpect(header().exists("Retry-After"))
                 .andExpect(jsonPath("$.error.code").value("RATE_LIMITED"))
+                .andExpect(jsonPath("$.error.message").isNotEmpty())
                 .andExpect(jsonPath("$.error.details").isArray());
     }
 
