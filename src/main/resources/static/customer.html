@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tomato · Customer</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <nav class="nav">
+    <span class="logo">Tomato</span>
+    <a class="active" href="/customer.html">Customer</a>
+    <a href="/restaurant.html">Restaurant</a>
+    <a href="/rider.html">Rider</a>
+  </nav>
+  <main class="wrap">
+    <h1>Customer Orders &amp; Live Tracking</h1>
+
+    <section class="card">
+      <h2>1. Place Order</h2>
+      <label for="token">Customer JWT</label>
+      <input id="token" placeholder="Paste customer Bearer token">
+      <div class="row">
+        <div>
+          <label for="restaurantId">Restaurant ID</label>
+          <input id="restaurantId" type="number" placeholder="e.g. 2">
+        </div>
+        <div>
+          <label for="itemName">Item Name</label>
+          <input id="itemName" value="Margherita Pizza">
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="qty">Quantity</label>
+          <input id="qty" type="number" min="1" value="1">
+        </div>
+        <div>
+          <label for="price">Price</label>
+          <input id="price" type="number" step="0.01" min="0.01" value="250.00">
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label for="lat">Delivery Lat (optional)</label>
+          <input id="lat" type="number" step="any" placeholder="12.9750">
+        </div>
+        <div>
+          <label for="lng">Delivery Lng (optional)</label>
+          <input id="lng" type="number" step="any" placeholder="77.6000">
+        </div>
+      </div>
+      <div class="actions">
+        <button id="placeBtn">Place Order</button>
+      </div>
+      <div id="orderMsg" class="msg"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Live Order Status (SSE)</h2>
+      <label for="orderId">Order ID</label>
+      <input id="orderId" type="number" placeholder="Created order ID appears here">
+      <div class="actions">
+        <button id="trackBtn" class="ok">Track Live</button>
+        <button id="stopBtn" class="secondary">Stop</button>
+      </div>
+      <div class="kv"><span>Status</span><span id="statusBadge" class="badge">—</span></div>
+      <div class="kv"><span>Rider ID</span><strong id="riderId">—</strong></div>
+      <div class="kv"><span>Rider Location</span><strong id="riderLoc">—</strong></div>
+      <div class="kv"><span>ETA</span><strong id="etaVal">—</strong></div>
+      <div id="trackMsg" class="msg"></div>
+      <pre id="sseLog" class="log">Waiting for SSE stream...</pre>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+  <script>
+    let es = null;
+    $("token").value = loadVal("cust_token");
+    $("restaurantId").value = loadVal("rest_id");
+
+    function logEvent(name, data) {
+      const box = $("sseLog");
+      const line = `[${new Date().toLocaleTimeString()}] ${name}: ${JSON.stringify(data)}\n`;
+      box.textContent = (box.textContent === "Waiting for SSE stream..." ? "" : box.textContent) + line;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function applyState(d) {
+      if (d.status) setBadge("statusBadge", d.status);
+      if ("rider_id" in d) $("riderId").textContent = d.rider_id ?? "Unassigned";
+      if ("rider_location" in d) $("riderLoc").textContent = formatLoc(d.rider_location);
+      if ("eta_seconds" in d) $("etaVal").textContent = formatEta(d.eta_seconds);
+    }
+
+    function stopStream() {
+      if (es) { es.close(); es = null; showMsg("trackMsg", "Tracking stopped.", false); }
+    }
+
+    function startStream() {
+      stopStream();
+      const oid = $("orderId").value.trim();
+      const token = $("token").value.trim();
+      if (!oid || !token) return showMsg("trackMsg", "Enter Order ID and Customer JWT.", true);
+      saveVal("cust_token", token);
+      $("sseLog").textContent = "";
+      es = new EventSource(`/api/orders/${encodeURIComponent(oid)}/track?token=${encodeURIComponent(token)}`);
+      ["snapshot", "status", "rider_location", "eta"].forEach(evt => {
+        es.addEventListener(evt, e => {
+          const data = JSON.parse(e.data);
+          logEvent(evt, data);
+          if (evt === "rider_location") $("riderLoc").textContent = formatLoc(data);
+          else applyState(data);
+        });
+      });
+      es.onopen = () => showMsg("trackMsg", "Connected to live SSE stream.", false);
+      es.onerror = () => showMsg("trackMsg", "SSE connection closed or unauthorized.", true);
+    }
+
+    $("placeBtn").onclick = async () => {
+      const token = $("token").value.trim();
+      const restId = Number($("restaurantId").value);
+      const body = {
+        restaurant_id: restId,
+        items: [{ name: $("itemName").value.trim(), quantity: Number($("qty").value), price: Number($("price").value) }]
+      };
+      if ($("lat").value && $("lng").value) {
+        body.delivery_lat = Number($("lat").value);
+        body.delivery_lng = Number($("lng").value);
+      }
+      saveVal("cust_token", token);
+      saveVal("rest_id", String(restId));
+      try {
+        const res = await api("POST", "/api/orders", body, token, { "Idempotency-Key": "ui-" + Date.now() });
+        $("orderId").value = res.id;
+        applyState(res);
+        showMsg("orderMsg", `Order #${res.id} placed (total ${res.total}).`, false);
+        startStream();
+      } catch (e) {
+        showMsg("orderMsg", e.message, true);
+      }
+    };
+    $("trackBtn").onclick = startStream;
+    $("stopBtn").onclick = stopStream;
+  </script>
+</body>
+</html>

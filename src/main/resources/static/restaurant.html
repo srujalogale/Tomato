@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tomato · Restaurant</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <nav class="nav">
+    <span class="logo">Tomato</span>
+    <a href="/customer.html">Customer</a>
+    <a class="active" href="/restaurant.html">Restaurant</a>
+    <a href="/rider.html">Rider</a>
+  </nav>
+  <main class="wrap">
+    <h1>Restaurant Console</h1>
+
+    <section class="card">
+      <h2>Manage Order</h2>
+      <label for="token">Restaurant JWT</label>
+      <input id="token" placeholder="Paste restaurant Bearer token">
+      <label for="orderId">Order ID</label>
+      <input id="orderId" type="number" placeholder="Enter order ID">
+      <div class="actions">
+        <button id="loadBtn" class="secondary">Load Order</button>
+      </div>
+      <div class="kv"><span>Status</span><span id="statusBadge" class="badge">—</span></div>
+      <div class="kv"><span>Payment</span><span id="payBadge" class="badge">—</span></div>
+      <div class="kv"><span>Total</span><strong id="totalVal">—</strong></div>
+      <div class="kv"><span>Assigned Rider</span><strong id="riderVal">—</strong></div>
+      <div class="actions">
+        <button id="acceptBtn" class="ok">Accept Order</button>
+        <button id="readyBtn">Mark Ready</button>
+      </div>
+      <div id="msg" class="msg"></div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+  <script>
+    $("token").value = loadVal("rest_token");
+
+    function render(o) {
+      setBadge("statusBadge", o.status);
+      setBadge("payBadge", o.payment_status);
+      $("totalVal").textContent = o.total != null ? o.total : "—";
+      $("riderVal").textContent = o.rider_id ?? "Unassigned";
+    }
+
+    async function loadOrder() {
+      const token = $("token").value.trim();
+      const oid = $("orderId").value.trim();
+      if (!token || !oid) return showMsg("msg", "Enter Restaurant JWT and Order ID.", true);
+      saveVal("rest_token", token);
+      try {
+        render(await api("GET", `/api/orders/${encodeURIComponent(oid)}`, undefined, token));
+        showMsg("msg", `Loaded order #${oid}.`, false);
+      } catch (e) {
+        showMsg("msg", e.message, true);
+      }
+    }
+
+    async function setStatus(status) {
+      const token = $("token").value.trim();
+      const oid = $("orderId").value.trim();
+      if (!token || !oid) return showMsg("msg", "Enter Restaurant JWT and Order ID.", true);
+      saveVal("rest_token", token);
+      try {
+        const res = await api("POST", `/api/orders/${encodeURIComponent(oid)}/status`, { status }, token);
+        render(res);
+        showMsg("msg", `Order #${oid} moved to ${res.status}.`, false);
+      } catch (e) {
+        showMsg("msg", e.message, true);
+      }
+    }
+
+    $("loadBtn").onclick = loadOrder;
+    $("acceptBtn").onclick = () => setStatus("ACCEPTED");
+    $("readyBtn").onclick = () => setStatus("READY");
+  </script>
+</body>
+</html>

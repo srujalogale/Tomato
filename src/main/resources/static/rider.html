@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Tomato · Rider</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <nav class="nav">
+    <span class="logo">Tomato</span>
+    <a href="/customer.html">Customer</a>
+    <a href="/restaurant.html">Restaurant</a>
+    <a class="active" href="/rider.html">Rider</a>
+  </nav>
+  <main class="wrap">
+    <h1>Rider Console</h1>
+
+    <section class="card">
+      <h2>1. Identity &amp; Location Ping</h2>
+      <label for="token">Rider JWT</label>
+      <input id="token" placeholder="Paste rider Bearer token">
+      <label for="riderId">Rider ID</label>
+      <input id="riderId" type="number" placeholder="Auto-filled from JWT">
+      <div class="row">
+        <div>
+          <label for="lat">Latitude</label>
+          <input id="lat" type="number" step="any" value="12.9716">
+        </div>
+        <div>
+          <label for="lng">Longitude</label>
+          <input id="lng" type="number" step="any" value="77.5946">
+        </div>
+      </div>
+      <div class="actions">
+        <button id="locBtn">Send Location</button>
+      </div>
+      <div id="locMsg" class="msg"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Open Offers</h2>
+      <div class="actions">
+        <button id="offersBtn" class="secondary">List Offers</button>
+      </div>
+      <div id="offersList" class="muted" style="margin-top:12px;">No offers loaded yet.</div>
+      <div id="offerMsg" class="msg"></div>
+    </section>
+
+    <section class="card">
+      <h2>3. Active Delivery Status</h2>
+      <label for="orderId">Order ID</label>
+      <input id="orderId" type="number" placeholder="Filled when you accept an offer">
+      <div class="kv"><span>Status</span><span id="statusBadge" class="badge">—</span></div>
+      <div class="actions">
+        <button id="pickupBtn" class="secondary">Mark Picked Up</button>
+        <button id="deliverBtn" class="ok">Mark Delivered</button>
+      </div>
+      <div id="delivMsg" class="msg"></div>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+  <script>
+    $("token").value = loadVal("rider_token");
+    if ($("token").value && !$("riderId").value) $("riderId").value = jwtSub($("token").value);
+    $("token").addEventListener("input", () => {
+      const sub = jwtSub($("token").value.trim());
+      if (sub) $("riderId").value = sub;
+    });
+
+    function creds() {
+      const token = $("token").value.trim();
+      const rid = $("riderId").value.trim() || jwtSub(token);
+      if (rid) $("riderId").value = rid;
+      if (token) saveVal("rider_token", token);
+      return { token, rid };
+    }
+
+    async function loadOffers() {
+      const { token, rid } = creds();
+      if (!token || !rid) return showMsg("offerMsg", "Enter Rider JWT and Rider ID.", true);
+      try {
+        const res = await api("GET", `/api/riders/${encodeURIComponent(rid)}/offers`, undefined, token);
+        const box = $("offersList");
+        box.innerHTML = "";
+        if (!res.offers || res.offers.length === 0) {
+          box.textContent = "No open offers right now.";
+          return;
+        }
+        res.offers.forEach(o => {
+          const row = document.createElement("div");
+          row.className = "offer";
+          const txt = document.createElement("span");
+          txt.innerHTML = `Offer <strong>#${o.offer_id}</strong> · Order <strong>#${o.order_id}</strong>`;
+          const btn = document.createElement("button");
+          btn.className = "ok";
+          btn.textContent = "Accept Offer";
+          btn.onclick = () => acceptOffer(o.offer_id, o.order_id);
+          row.append(txt, btn);
+          box.appendChild(row);
+        });
+        showMsg("offerMsg", `Loaded ${res.offers.length} offer(s).`, false);
+      } catch (e) {
+        showMsg("offerMsg", e.message, true);
+      }
+    }
+
+    async function acceptOffer(offerId, orderId) {
+      const { token, rid } = creds();
+      try {
+        const res = await api("POST", `/api/riders/${encodeURIComponent(rid)}/offers/${encodeURIComponent(offerId)}/accept`, undefined, token);
+        $("orderId").value = res.order_id || orderId;
+        setBadge("statusBadge", "READY");
+        showMsg("offerMsg", `Accepted offer #${offerId} for order #${res.order_id}.`, false);
+        loadOffers();
+      } catch (e) {
+        showMsg("offerMsg", e.message, true);
+      }
+    }
+
+    $("locBtn").onclick = async () => {
+      const { token, rid } = creds();
+      if (!token || !rid) return showMsg("locMsg", "Enter Rider JWT and Rider ID.", true);
+      try {
+        const res = await api("POST", `/api/riders/${encodeURIComponent(rid)}/location`, { lat: Number($("lat").value), lng: Number($("lng").value) }, token);
+        showMsg("locMsg", `Ping saved: ${res.lat}, ${res.lng}`, false);
+      } catch (e) {
+        showMsg("locMsg", e.message, true);
+      }
+    };
+
+    async function moveOrder(status) {
+      const { token } = creds();
+      const oid = $("orderId").value.trim();
+      if (!token || !oid) return showMsg("delivMsg", "Enter Rider JWT and Order ID.", true);
+      try {
+        const res = await api("POST", `/api/orders/${encodeURIComponent(oid)}/status`, { status }, token);
+        setBadge("statusBadge", res.status);
+        showMsg("delivMsg", `Order #${oid} moved to ${res.status}.`, false);
+      } catch (e) {
+        showMsg("delivMsg", e.message, true);
+      }
+    }
+
+    $("offersBtn").onclick = loadOffers;
+    $("pickupBtn").onclick = () => moveOrder("PICKED_UP");
+    $("deliverBtn").onclick = () => moveOrder("DELIVERED");
+  </script>
+</body>
+</html>
