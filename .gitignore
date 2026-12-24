@@ -15,3 +15,7 @@ target/
 .vscode/
 .DS_Store
 *.log
+
+# Python
+__pycache__/
+*.py[cod]
