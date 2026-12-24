@@ -41,3 +41,7 @@ app:
     api-key: ""
     model: gemini-3.5-flash-lite
     timeout-seconds: 5
+  rate-limit:
+    enabled: false
+    max-requests: 10
+    window-seconds: 60
