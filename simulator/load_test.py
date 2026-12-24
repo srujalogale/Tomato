@@ -26,6 +26,7 @@ Optional env vars:
     PING_INTERVAL_SECONDS (default: 5)
     PICKUP_DELAY_SECONDS (default: 1.5)
     DELIVER_DELAY_SECONDS (default: 2.5)
+    INITIAL_WAIT_SECONDS (default: 90)
     DRAIN_SECONDS (default: 30)
 """
 
@@ -55,6 +56,7 @@ RIDER_CAPACITY = int(os.environ.get("RIDER_CAPACITY", "2"))
 PING_INTERVAL = float(os.environ.get("PING_INTERVAL_SECONDS", "5"))
 PICKUP_DELAY = float(os.environ.get("PICKUP_DELAY_SECONDS", "1.5"))
 DELIVER_DELAY = float(os.environ.get("DELIVER_DELAY_SECONDS", "2.5"))
+INITIAL_WAIT_SECONDS = float(os.environ.get("INITIAL_WAIT_SECONDS", "90"))
 DRAIN_SECONDS = float(os.environ.get("DRAIN_SECONDS", "30"))
 CENTER_LAT = float(os.environ.get("CENTER_LAT", "12.97"))
 CENTER_LNG = float(os.environ.get("CENTER_LNG", "77.59"))
@@ -116,7 +118,12 @@ def main() -> int:
 
     print(f"Target: {BASE_URL}")
     print(f"Config: riders={NUM_RIDERS} (cap={RIDER_CAPACITY}), restaurants={NUM_RESTAURANTS}, "
-          f"orders={NUM_ORDERS} over {DURATION_SECONDS:.0f}s, ping={PING_INTERVAL:.1f}s")
+          f"orders={NUM_ORDERS} over {DURATION_SECONDS:.0f}s, ping={PING_INTERVAL:.1f}s, "
+          f"initial_wait={INITIAL_WAIT_SECONDS:.0f}s")
+
+    if INITIAL_WAIT_SECONDS > 0:
+        print(f"Waiting {INITIAL_WAIT_SECONDS:.0f}s before provisioning actors so earlier test riders go offline...")
+        time.sleep(INITIAL_WAIT_SECONDS)
 
     # 1. Provision actors
     status, actors = http_json("POST", "/api/eval/actors", {
