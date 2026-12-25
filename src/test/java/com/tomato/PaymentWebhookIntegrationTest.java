@@ -187,9 +187,9 @@ class PaymentWebhookIntegrationTest {
                         .header("X-Signature", sig)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(rawBody))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("ignored"))
-                .andExpect(jsonPath("$.event_id").value("evt_replay_1"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("DUPLICATE_EVENT"))
+                .andExpect(jsonPath("$.error.message").value("Event already processed"));
 
         assertThat(paymentEventRepository.count()).isEqualTo(1);
     }

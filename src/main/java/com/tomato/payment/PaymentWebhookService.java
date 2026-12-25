@@ -5,6 +5,7 @@ import com.tomato.order.Order;
 import com.tomato.order.OrderRepository;
 import com.tomato.payment.dto.PaymentWebhookPayload;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -48,7 +49,7 @@ public class PaymentWebhookService {
         PaymentWebhookPayload payload = parsePayload(rawBody);
         validatePayload(payload);
 
-        // 3. Process once; ignore repeated event IDs (including parallel replays).
+        // 3. Process once; reject repeated event IDs (including parallel replays).
         if (!PAYMENT_SUCCEEDED.equals(payload.type())) {
             return Map.of(
                     "status", "ignored",
@@ -60,7 +61,7 @@ public class PaymentWebhookService {
         try {
             return newTx.execute(status -> {
                 if (paymentEventRepository.existsByEventId(payload.id())) {
-                    return Map.of("status", "ignored", "event_id", payload.id());
+                    throw duplicateEvent();
                 }
 
                 Order order = orderRepository.findByIdForUpdate(payload.data().orderId())
@@ -90,8 +91,12 @@ public class PaymentWebhookService {
                 );
             });
         } catch (DataIntegrityViolationException ex) {
-            return Map.of("status", "ignored", "event_id", payload.id());
+            throw duplicateEvent();
         }
+    }
+
+    private ApiException duplicateEvent() {
+        return new ApiException(HttpStatus.CONFLICT, "DUPLICATE_EVENT", "Event already processed");
     }
 
     private PaymentWebhookPayload parsePayload(byte[] rawBody) {
